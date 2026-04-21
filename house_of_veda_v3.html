@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HOUSE OF VEDA • Inventory Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', system-ui, sans-serif; }
+        .header-font { font-family: 'Space Grotesk', sans-serif; }
+        .kpi-card { transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s; }
+        .kpi-card:hover { transform: translateY(-2px); box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1); }
+        .chart-container { position: relative; }
+        table tr.low-stock { background-color: #fef2f2; }
+        table tr.low-stock:hover { background-color: #fee2e2; }
+        table tr.low-stock { animation: pulse 2s infinite; }
+        .slicer-chip { transition: all 0.2s; }
+        /* Sortable TH styles */
+        th.sortable { cursor: pointer; user-select: none; transition: color 0.15s, background 0.15s; }
+        th.sortable:hover { color: #059669; background: #f0fdf4; }
+        th.sort-asc::after  { content: ' ↑'; color: #059669; }
+        th.sort-desc::after { content: ' ↓'; color: #059669; }
+        /* Stuck table row colors */
+        tr.stuck-critical td:first-child { border-left: 3px solid #ef4444; }
+        tr.stuck-high     td:first-child { border-left: 3px solid #f97316; }
+        tr.stuck-medium   td:first-child { border-left: 3px solid #eab308; }
+        tr.stuck-low      td:first-child { border-left: 3px solid #3b82f6; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.85; } }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900">
+
+<!-- HEADER -->
+<div class="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-sm">
+    <div class="max-w-screen-2xl mx-auto">
+        <div class="px-8 py-4 flex items-center justify-between">
+            <div class="flex items-center gap-x-3">
+                <div class="w-9 h-9 bg-emerald-500 rounded-2xl flex items-center justify-center text-white text-xl font-bold">V</div>
+                <div>
+                    <h1 class="header-font text-2xl tracking-tight">HOUSE OF VEDA</h1>
+                    <p class="text-xs text-emerald-600 font-medium -mt-1">Stock On Hand • Live Inventory Dashboard</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-x-6">
+                <div onclick="loadDefaultData()" class="flex items-center gap-x-2 text-sm font-medium px-5 py-2 bg-slate-100 hover:bg-emerald-100 hover:text-emerald-700 rounded-3xl cursor-pointer transition-colors">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v-4m0 0l4 4m-4-4l4-4m12 0v4m0 0l-4-4m4 4l-4 4"/></svg>
+                    <span>Load Sample Dataset</span>
+                </div>
+                <div class="flex items-center gap-x-2 bg-white border border-slate-200 rounded-3xl px-2 py-1">
+                    <label onclick="document.getElementById('fileInput').click()" class="cursor-pointer flex items-center gap-x-2 text-emerald-600 hover:text-emerald-700 text-sm font-semibold px-5 py-1">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                        UPLOAD EXCEL / CSV
+                    </label>
+                    <input type="file" id="fileInput" accept=".csv,.xlsx,.xls" class="hidden" onchange="handleFileUpload(event)">
+                </div>
+                <div class="flex items-center gap-x-2">
+                    <div class="text-right">
+                        <div class="text-sm font-semibold">House of Veda</div>
+                        <div class="text-xs text-slate-500">Delhi, India • Real-time Stock</div>
+                    </div>
+                    <div class="w-8 h-8 bg-emerald-100 text-emerald-700 rounded-2xl flex items-center justify-center font-bold">📦</div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- UPLOAD LANDING -->
+<div id="uploadLanding" class="max-w-screen-2xl mx-auto px-8 py-12">
+    <div class="max-w-2xl mx-auto text-center">
+        <div class="inline-flex items-center justify-center w-16 h-16 bg-emerald-100 text-emerald-600 rounded-3xl mb-6 text-3xl">📦</div>
+        <h2 class="text-4xl font-semibold header-font tracking-tight mb-3">Inventory Management Dashboard</h2>
+        <p class="text-lg text-slate-600 mb-8">Upload your Excel / CSV to instantly unlock KPIs, warehouse visuals, low-stock alerts, stuck inventory analysis, and deep stock insights.</p>
+        <div onclick="document.getElementById('fileInput').click()" class="mx-auto cursor-pointer border-2 border-dashed border-slate-300 hover:border-emerald-300 rounded-3xl p-8 max-w-md transition-colors">
+            <div class="flex flex-col items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" class="w-12 h-12 text-slate-400 mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1" d="M7 16a4 4 0 01-.88-7.903 5 5 0 0110.025-1.127A4 4 0 0118 12v4a4 4 0 01-4 4H9a4 4 0 01-4-4v-1"/></svg>
+                <p class="font-medium text-slate-700">Drop your file here or</p>
+                <p class="text-emerald-600 font-semibold mt-1">browse Excel / CSV</p>
+                <p class="text-xs text-slate-400 mt-6">Supported: .xlsx, .xls, .csv</p>
+            </div>
+        </div>
+        <div class="mt-10 flex justify-center">
+            <div onclick="loadDefaultData()" class="flex items-center gap-x-2 cursor-pointer hover:text-emerald-600 text-sm font-medium">
+                <span class="text-emerald-500">▶</span><span>Try with Sample Data</span>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- MAIN DASHBOARD -->
+<div id="mainDashboard" class="hidden max-w-screen-2xl mx-auto px-8 pb-8 pt-6">
+    <div class="flex gap-6">
+
+        <!-- SIDEBAR -->
+        <div class="w-72 flex-shrink-0">
+            <div class="bg-white rounded-3xl shadow-sm border border-slate-100 p-6 flex flex-col sticky top-20">
+                <div class="flex items-center justify-between mb-6">
+                    <h3 class="font-semibold text-lg">Filters & Slicers</h3>
+                    <button onclick="resetAllFilters()" class="text-xs font-medium px-4 py-1.5 bg-slate-100 hover:bg-rose-100 hover:text-rose-600 rounded-2xl transition-colors">RESET ALL</button>
+                </div>
+                <div class="mb-6">
+                    <p class="text-xs uppercase font-semibold text-slate-500 mb-2 tracking-wider">WAREHOUSE</p>
+                    <div id="warehouseSlicers" class="flex flex-wrap gap-2 max-h-48 overflow-y-auto"></div>
+                </div>
+                <div class="mb-6">
+                    <p class="text-xs uppercase font-semibold text-slate-500 mb-2 tracking-wider">UNIT OF MEASURE</p>
+                    <div id="uomSlicers" class="flex flex-wrap gap-2"></div>
+                </div>
+                <div>
+                    <p class="text-xs uppercase font-semibold text-slate-500 mb-2 tracking-wider">PRODUCT SEARCH</p>
+                    <div class="relative">
+                        <input id="searchInput" oninput="applyFilters()" type="text" placeholder="Search item name..."
+                               class="w-full bg-white border border-slate-200 focus:border-emerald-400 rounded-3xl px-4 py-3 text-sm pl-10 outline-none">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-slate-400 absolute left-3 top-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 01-14 0 7 7 0 0114 0z"/></svg>
+                    </div>
+                </div>
+
+                <!-- STUCK INVENTORY FILTER -->
+                <div class="mt-6">
+                    <p class="text-xs uppercase font-semibold text-slate-500 mb-2 tracking-wider">STUCK / OVERSTOCK</p>
+                    <select id="stuckFilterSel" onchange="renderStuckTable()" class="w-full bg-slate-50 border border-slate-200 rounded-2xl px-3 py-2 text-xs font-medium outline-none focus:border-emerald-400">
+                        <option value="all">All — Show Everything</option>
+                        <option value="zero_sales">Zero Sales (30 Days)</option>
+                        <option value="over2x">Stock > 2× Monthly Demand</option>
+                        <option value="over3x">Stock > 3× Monthly Demand</option>
+                        <option value="unsellable">Has Unsellable Units</option>
+                    </select>
+                </div>
+
+                <div class="mt-6 pt-4 border-t text-xs flex items-center justify-between text-slate-400">
+                    <div>Rows shown: <span id="filteredCount" class="font-semibold text-slate-600">0</span></div>
+                    <button onclick="exportFilteredCSV()" class="hover:text-emerald-600 transition-colors">↓ Export CSV</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- MAIN CONTENT -->
+        <div class="flex-1 min-w-0 space-y-6">
+
+            <!-- KPIs -->
+            <div class="grid grid-cols-5 gap-4" id="kpiContainer"></div>
+
+            <!-- CHARTS ROW 1 -->
+            <div class="grid grid-cols-12 gap-4">
+                <div class="col-span-7 bg-white rounded-3xl shadow-sm p-6">
+                    <div class="mb-4">
+                        <h3 class="font-semibold text-xl">Stock Distribution by Warehouse</h3>
+                        <p class="text-slate-500 text-sm">Total Sellable Units per Warehouse</p>
+                    </div>
+                    <div class="chart-container" style="height:320px;"><canvas id="warehouseChart"></canvas></div>
+                </div>
+                <div class="col-span-5 bg-white rounded-3xl shadow-sm p-6">
+                    <div class="mb-4">
+                        <h3 class="font-semibold text-xl">Top Products by Sellable Stock</h3>
+                        <p class="text-slate-500 text-sm">Top 8 SKUs ranked by sellable units</p>
+                    </div>
+                    <div class="chart-container" style="height:320px;"><canvas id="topProductsChart"></canvas></div>
+                </div>
+            </div>
+
+            <!-- CHARTS ROW 2 -->
+            <div class="grid grid-cols-12 gap-4">
+                <div class="col-span-4 bg-white rounded-3xl shadow-sm p-6">
+                    <h3 class="font-semibold text-xl mb-4">Stock Health Breakdown</h3>
+                    <div class="chart-container flex items-center justify-center" style="height:220px;"><canvas id="stockHealthPie"></canvas></div>
+                    <div class="grid grid-cols-3 gap-3 text-center mt-4 text-xs">
+                        <div><div class="text-emerald-600 font-semibold">SELLABLE</div><div id="pieSellable" class="text-2xl font-bold text-emerald-600">0%</div></div>
+                        <div><div class="text-amber-600 font-semibold">UNSELLABLE</div><div id="pieUnsellable" class="text-2xl font-bold text-amber-600">0%</div></div>
+                        <div><div class="text-blue-600 font-semibold">INCOMING</div><div id="pieIncoming" class="text-2xl font-bold text-blue-600">0%</div></div>
+                    </div>
+                </div>
+                <div class="col-span-4 bg-white rounded-3xl shadow-sm p-6">
+                    <h3 class="font-semibold text-xl mb-4">Sales Velocity (Last 7 / 15 / 30 days)</h3>
+                    <div class="chart-container" style="height:280px;"><canvas id="salesVelocityChart"></canvas></div>
+                </div>
+                <div class="col-span-4 bg-white rounded-3xl shadow-sm p-6">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="font-semibold text-xl">Deep Stock Insights</h3>
+                        <button onclick="runDeepAnalysis()" class="text-xs px-4 py-2 bg-emerald-100 text-emerald-700 rounded-3xl font-medium hover:bg-emerald-200 transition-colors">REFRESH</button>
+                    </div>
+                    <div id="deepInsights" class="space-y-3 text-sm overflow-y-auto" style="max-height:280px;"></div>
+                </div>
+            </div>
+
+            <!-- RAW STOCK TABLE -->
+            <div class="bg-white rounded-3xl shadow-sm overflow-hidden">
+                <div class="px-6 py-4 border-b flex items-center justify-between">
+                    <h3 class="font-semibold text-xl">Raw Stock Data</h3>
+                    <div id="tableRowCount" class="text-xs font-medium text-slate-400"></div>
+                </div>
+                <div class="overflow-auto" style="max-height:420px;">
+                    <table class="w-full text-sm">
+                        <thead class="sticky top-0 bg-white border-b z-10">
+                            <tr class="text-left text-slate-500 text-xs font-semibold">
+                                <th onclick="sortTable(0)" class="px-6 py-4 sortable">ITEM NAME</th>
+                                <th onclick="sortTable(1)" class="px-6 py-4 sortable">UOM</th>
+                                <th onclick="sortTable(2)" class="px-6 py-4 sortable">WAREHOUSE</th>
+                                <th onclick="sortTable(3)" class="px-6 py-4 sortable text-right">SELLABLE</th>
+                                <th onclick="sortTable(4)" class="px-6 py-4 sortable text-right">UNSELLABLE</th>
+                                <th onclick="sortTable(5)" class="px-6 py-4 sortable text-right">LAST 30 DAYS</th>
+                                <th onclick="sortTable(6)" class="px-6 py-4 sortable text-right">NET SCHEDULED</th>
+                                <th class="px-6 py-4">STATUS</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tableBody" class="divide-y text-slate-600 font-medium"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ══ LOW INVENTORY ALERTS TABLE ══ -->
+            <div class="bg-white rounded-3xl shadow-sm overflow-hidden">
+                <div class="px-6 py-4 border-b flex items-center justify-between bg-rose-50">
+                    <h3 class="font-semibold text-xl flex items-center gap-2">
+                        <span class="text-rose-500 text-2xl">⚠️</span> LOW INVENTORY ALERTS
+                    </h3>
+                    <div class="flex items-center gap-4">
+                        <span class="text-xs text-rose-600 font-medium">Sellable &lt; 30-day sales — immediate replenishment needed</span>
+                        <span id="lowAlertCount" class="bg-rose-600 text-white text-xs font-bold px-3 py-1 rounded-full">0 SKUs</span>
+                    </div>
+                </div>
+                <div class="overflow-auto" style="max-height:420px;">
+                    <table class="w-full text-sm">
+                        <!-- NEW: sortable headers on low inventory table -->
+                        <thead class="sticky top-0 bg-white border-b z-10">
+                            <tr class="text-left text-slate-500 text-xs font-semibold">
+                                <th onclick="sortLowTable(0)" class="px-6 py-4 sortable">ITEM NAME</th>
+                                <th onclick="sortLowTable(1)" class="px-6 py-4 sortable">WAREHOUSE</th>
+                                <th onclick="sortLowTable(2)" class="px-6 py-4 sortable text-right">CURRENT SELLABLE</th>
+                                <th onclick="sortLowTable(3)" class="px-6 py-4 sortable text-right">LAST 30 DAYS SALES</th>
+                                <th onclick="sortLowTable(4)" class="px-6 py-4 sortable text-right text-rose-600">SHORTFALL</th>
+                                <th onclick="sortLowTable(5)" class="px-6 py-4 sortable text-right">RECOMMENDED REORDER</th>
+                            </tr>
+                        </thead>
+                        <tbody id="lowTableBody" class="divide-y text-slate-600 font-medium"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- ══ NEW: STUCK / OVERSTOCK INVENTORY TABLE ══ -->
+            <div class="bg-white rounded-3xl shadow-sm overflow-hidden">
+                <div class="px-6 py-4 border-b flex items-center justify-between bg-orange-50">
+                    <div>
+                        <h3 class="font-semibold text-xl flex items-center gap-2">
+                            <span class="text-orange-500 text-2xl">🔒</span> STUCK & OVERSTOCKED INVENTORY
+                        </h3>
+                        <p class="text-xs text-orange-600 mt-0.5">Stock sitting idle with low/zero sales velocity — capital locked, action required</p>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <span id="stuckCount" class="bg-orange-500 text-white text-xs font-bold px-3 py-1 rounded-full">0 SKUs</span>
+                        <button onclick="exportStuckCSV()" class="text-xs px-4 py-2 bg-orange-100 text-orange-700 rounded-3xl font-medium hover:bg-orange-200 transition-colors">↓ Export</button>
+                    </div>
+                </div>
+
+                <!-- Legend -->
+                <div class="px-6 py-3 bg-orange-50 border-b flex items-center gap-6 text-xs font-medium">
+                    <span class="text-slate-500">SEVERITY:</span>
+                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-red-500 inline-block"></span> Critical — Zero sales + high stock</span>
+                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-orange-400 inline-block"></span> High — Stock &gt;3× monthly demand</span>
+                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-yellow-400 inline-block"></span> Medium — Stock 2–3× monthly demand</span>
+                    <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-blue-400 inline-block"></span> Monitor — Has unsellable units</span>
+                </div>
+
+                <div class="overflow-auto" style="max-height:500px;">
+                    <table class="w-full text-sm">
+                        <thead class="sticky top-0 bg-white border-b z-10">
+                            <tr class="text-left text-slate-500 text-xs font-semibold">
+                                <th onclick="sortStuckTable(0)" class="px-6 py-4 sortable">ITEM NAME</th>
+                                <th onclick="sortStuckTable(1)" class="px-6 py-4 sortable">UOM</th>
+                                <th onclick="sortStuckTable(2)" class="px-6 py-4 sortable">WAREHOUSE</th>
+                                <th onclick="sortStuckTable(3)" class="px-6 py-4 sortable text-right">SELLABLE STOCK</th>
+                                <th onclick="sortStuckTable(4)" class="px-6 py-4 sortable text-right">UNSELLABLE</th>
+                                <th onclick="sortStuckTable(5)" class="px-6 py-4 sortable text-right">30-DAY SALES</th>
+                                <th onclick="sortStuckTable(6)" class="px-6 py-4 sortable text-right">MONTHS OF COVER</th>
+                                <th onclick="sortStuckTable(7)" class="px-6 py-4 sortable text-right">EXCESS UNITS</th>
+                                <th class="px-6 py-4 text-center">SEVERITY</th>
+                                <th class="px-6 py-4">ACTION</th>
+                            </tr>
+                        </thead>
+                        <tbody id="stuckTableBody" class="divide-y text-slate-600 font-medium"></tbody>
+                    </table>
+                </div>
+
+                <!-- Summary bar at bottom -->
+                <div class="px-6 py-4 border-t bg-orange-50 grid grid-cols-4 gap-4 text-center text-xs">
+                    <div><div class="text-orange-600 font-semibold uppercase tracking-wider">Total Stuck SKUs</div><div id="stuckSummaryCount" class="text-2xl font-bold text-orange-700 header-font">—</div></div>
+                    <div><div class="text-orange-600 font-semibold uppercase tracking-wider">Total Stuck Units</div><div id="stuckSummaryUnits" class="text-2xl font-bold text-orange-700 header-font">—</div></div>
+                    <div><div class="text-orange-600 font-semibold uppercase tracking-wider">Unsellable Units</div><div id="stuckSummaryUnsell" class="text-2xl font-bold text-red-600 header-font">—</div></div>
+                    <div><div class="text-orange-600 font-semibold uppercase tracking-wider">Avg Months of Cover</div><div id="stuckSummaryMoc" class="text-2xl font-bold text-orange-700 header-font">—</div></div>
+                </div>
+            </div>
+
+        </div><!-- /main content -->
+    </div><!-- /flex -->
+</div><!-- /mainDashboard -->
+
+<script>
+// ══════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════
+let rawData = [], filteredData = [];
+let allCharts = {};
+let currentSort      = { col: -1, asc: true };
+let lowSort          = { col: -1, asc: true };   // low inventory table sort
+let stuckSort        = { col: -1, asc: true };   // stuck table sort
+let stuckDisplayData = [];                        // current stuck table rows
+let activeFilters    = { warehouses: new Set(), uoms: new Set(), search: '' };
+
+// ══════════════════════════════════════════
+//  SAMPLE DATA
+// ══════════════════════════════════════════
+const DEFAULT_CSV = `"Item ID","Item Name","Brand Name","UPC","UoM","Warehouse Facility ID","Warehouse Facility Name","Net scheduled inventory","Incoming scheduled inventory","Recalled inventory","Total sellable","Warehouse","In-between","Darkstore","Total unsellable","Damaged","Lost","Expired","Near Expiry","Last 7 days","Last 15 days","Last 30 days","Remarks"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",1206,"Lucknow L4",0,0,0,28,8,3,17,0,0,0,0,0,12,12,12,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",1873,"Bengaluru B3",0,0,0,48,48,0,0,0,0,0,0,0,0,0,0,0,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",2010,"Kundli Feeder",0,0,0,0,0,0,0,5,0,5,0,0,0,0,0,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",2015,"Kolkata K4 - Feeder",0,0,0,32,18,2,12,0,0,0,0,0,0,0,0,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",2076,"Dehradun - Feeder",0,0,0,1,1,0,0,6,0,6,0,0,0,0,15,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",2123,"Mumbai M10 - Feeder",100,100,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",2470,"Ahmedabad A2 - Feeder",28,28,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",2576,"Noida N1 - Feeder",0,0,0,31,0,1,30,4,4,0,0,0,28,64,121,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",2947,"Ludhiana L2 - Feeder",0,0,0,0,0,0,0,1,1,0,0,0,0,0,0,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",2960,"Patna P1 - Feeder",12,12,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",3201,"Hyderabad H3 - Feeder",0,0,0,64,39,1,24,0,0,0,0,0,6,6,6,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",3262,"Chennai C5 - Feeder",0,0,0,24,8,0,16,0,0,0,0,0,2,2,2,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",4571,"Rajpura R2 - Feeder Warehouse",104,104,0,2,0,1,1,2,2,0,0,0,46,77,91,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",4572,"Pune P3 - Feeder Warehouse",0,0,0,51,27,0,24,0,0,0,0,0,3,3,3,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",4842,"Kolkata K6 - Feeder Warehouse",40,40,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",5096,"Faridabad - Feeder",157,157,0,21,0,2,19,0,0,0,0,0,26,48,98,"--"
+10175961,"House of Veda Wild Forest Organic Honey","House of Veda","8906176850024","250 ml",5397,"Bengaluru B5 - Feeder",52,52,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",1206,"Lucknow L4",0,0,0,33,17,2,14,0,0,0,0,0,7,7,7,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",1873,"Bengaluru B3",0,0,0,50,50,0,0,0,0,0,0,0,0,0,0,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",2010,"Kundli Feeder",-5,0,5,18,5,0,13,0,0,0,0,0,2,2,3,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",2015,"Kolkata K4 - Feeder",0,0,0,31,13,6,12,0,0,0,0,0,1,1,1,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",2076,"Dehradun - Feeder",0,0,0,33,33,0,0,0,0,0,0,0,0,0,1,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",2078,"Rajpura - Feeder",0,0,0,0,0,0,0,4,0,4,0,0,0,0,0,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",2123,"Mumbai M10 - Feeder",100,100,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",2470,"Ahmedabad A2 - Feeder",28,28,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",2576,"Noida N1 - Feeder",0,0,0,82,25,2,55,2,2,0,0,0,18,48,97,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",2960,"Patna P1 - Feeder",12,12,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",3201,"Hyderabad H3 - Feeder",0,0,0,34,2,3,29,0,0,0,0,0,1,1,1,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",3262,"Chennai C5 - Feeder",0,0,0,26,9,1,16,0,0,0,0,0,0,0,0,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",4571,"Rajpura R2 - Feeder Warehouse",27,27,0,11,0,9,2,0,0,0,0,0,19,33,46,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",4572,"Pune P3 - Feeder Warehouse",0,0,0,46,21,4,21,0,0,0,0,0,8,8,8,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",4842,"Kolkata K6 - Feeder Warehouse",40,40,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",5096,"Faridabad - Feeder",71,71,0,16,0,0,16,2,2,0,0,0,2,14,40,"--"
+10233485,"House of Veda Desi Gir A2 Cow Ghee (Bilona Churned)","House of Veda","8906176850000","500 ml",5397,"Bengaluru B5 - Feeder",52,52,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10244032,"House of Veda Organic Cold Pressed Sunflower Oil","House of Veda","8906176850161","1 ltr",2010,"Kundli Feeder",-4,0,4,0,0,0,0,1,0,1,0,0,0,0,0,"--"
+10244032,"House of Veda Organic Cold Pressed Sunflower Oil","House of Veda","8906176850161","1 ltr",2076,"Dehradun - Feeder",-2,0,2,0,0,0,0,1,0,1,0,0,0,0,0,"--"
+10244032,"House of Veda Organic Cold Pressed Sunflower Oil","House of Veda","8906176850161","1 ltr",2078,"Rajpura - Feeder",-39,0,39,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10244032,"House of Veda Organic Cold Pressed Sunflower Oil","House of Veda","8906176850161","1 ltr",2947,"Ludhiana L2 - Feeder",-16,0,16,0,0,0,0,10,0,10,0,0,0,0,0,"--"
+10244032,"House of Veda Organic Cold Pressed Sunflower Oil","House of Veda","8906176850161","1 ltr",4571,"Rajpura R2 - Feeder Warehouse",0,0,0,13,6,0,7,0,0,0,0,0,3,3,5,"--"
+10245500,"House of Veda Organic Cold Pressed Virgin Coconut Oil","House of Veda","8906176850208","500 ml",2010,"Kundli Feeder",-5,0,5,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10245500,"House of Veda Organic Cold Pressed Virgin Coconut Oil","House of Veda","8906176850208","500 ml",2076,"Dehradun - Feeder",-13,0,13,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10245500,"House of Veda Organic Cold Pressed Virgin Coconut Oil","House of Veda","8906176850208","500 ml",2078,"Rajpura - Feeder",-12,0,12,1,1,0,0,0,0,0,0,0,0,0,0,"--"
+10245500,"House of Veda Organic Cold Pressed Virgin Coconut Oil","House of Veda","8906176850208","500 ml",2947,"Ludhiana L2 - Feeder",-12,0,12,1,1,0,0,0,0,0,0,0,0,0,0,"--"
+10245500,"House of Veda Organic Cold Pressed Virgin Coconut Oil","House of Veda","8906176850208","500 ml",4571,"Rajpura R2 - Feeder Warehouse",0,0,0,23,16,0,7,1,1,0,0,0,2,5,5,"--"
+10246641,"House of Veda Pure Himalayan Shilajit","House of Veda","8906176850130","20 g",2010,"Kundli Feeder",-3,0,3,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10246641,"House of Veda Pure Himalayan Shilajit","House of Veda","8906176850130","20 g",2076,"Dehradun - Feeder",-2,0,2,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10246641,"House of Veda Pure Himalayan Shilajit","House of Veda","8906176850130","20 g",2078,"Rajpura - Feeder",0,0,0,0,0,0,0,2,0,2,0,0,0,0,0,"--"
+10246641,"House of Veda Pure Himalayan Shilajit","House of Veda","8906176850130","20 g",2947,"Ludhiana L2 - Feeder",-14,0,14,0,0,0,0,1,0,1,0,0,0,0,0,"--"
+10246641,"House of Veda Pure Himalayan Shilajit","House of Veda","8906176850130","20 g",4571,"Rajpura R2 - Feeder Warehouse",0,0,0,4,0,0,4,0,0,0,0,0,2,3,3,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",264,"Farukhnagar - SR",0,0,0,65,0,8,57,5,1,4,0,0,11,19,28,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",1206,"Lucknow L4",0,0,0,38,22,1,15,0,0,0,0,0,2,2,2,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",1873,"Bengaluru B3",8,8,0,50,6,1,43,0,0,0,0,0,7,19,33,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",2010,"Kundli Feeder",0,0,0,21,13,0,8,0,0,0,0,0,5,6,11,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",2015,"Kolkata K4 - Feeder",0,0,0,59,32,0,27,0,0,0,0,0,5,7,10,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",2076,"Dehradun - Feeder",0,0,0,4,4,0,0,0,0,0,0,0,0,0,0,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",2123,"Mumbai M10 - Feeder",41,41,0,13,0,0,13,0,0,0,0,0,1,3,5,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",2470,"Ahmedabad A2 - Feeder",0,0,0,30,0,1,29,0,0,0,0,0,4,6,14,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",2576,"Noida N1 - Feeder",0,0,0,47,13,0,34,0,0,0,0,0,3,14,22,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",2947,"Ludhiana L2 - Feeder",0,0,0,1,0,0,1,2,0,1,1,0,2,2,7,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",2960,"Patna P1 - Feeder",16,16,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",3201,"Hyderabad H3 - Feeder",0,0,0,88,43,4,41,0,0,0,0,0,7,17,17,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",3262,"Chennai C5 - Feeder",0,0,0,2,0,0,2,0,0,0,0,0,0,0,1,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",4571,"Rajpura R2 - Feeder Warehouse",44,44,0,8,0,0,8,0,0,0,0,0,16,27,31,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",4572,"Pune P3 - Feeder Warehouse",0,0,0,56,23,2,31,0,0,0,0,0,4,4,4,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",4842,"Kolkata K6 - Feeder Warehouse",40,40,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",5096,"Faridabad - Feeder",0,0,0,23,23,0,0,0,0,0,0,0,0,0,0,"--"
+10253074,"House of Veda Digestive Tea Bags","House of Veda","8906176850062","25 pcs",5397,"Bengaluru B5 - Feeder",0,0,0,8,0,0,8,0,0,0,0,0,1,3,3,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",264,"Farukhnagar - SR",0,0,0,1,0,0,1,0,0,0,0,0,1,2,5,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",1206,"Lucknow L4",57,57,0,8,0,1,7,0,0,0,0,0,14,30,30,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",1872,"Pune P2 - Feeder",0,0,0,16,0,10,6,0,0,0,0,0,1,5,6,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",1873,"Bengaluru B3",8,8,0,6,0,0,6,0,0,0,0,0,1,3,11,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",2006,"Indore - Feeder",4,4,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",2010,"Kundli Feeder",0,0,0,22,7,1,14,0,0,0,0,0,9,18,32,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",2015,"Kolkata K4 - Feeder",0,0,0,34,0,6,28,0,0,0,0,0,7,17,29,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",2076,"Dehradun - Feeder",0,0,0,16,16,0,0,0,0,0,0,0,0,0,0,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",2123,"Mumbai M10 - Feeder",41,41,0,6,0,0,6,2,2,0,0,0,0,5,21,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",2468,"Nagpur N1 - Feeder",44,44,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",2470,"Ahmedabad A2 - Feeder",0,0,0,58,24,3,31,0,0,0,0,0,9,14,23,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",2576,"Noida N1 - Feeder",0,0,0,85,43,2,40,0,0,0,0,0,26,49,84,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",2682,"Ranchi R1 - Feeder",0,0,0,18,18,0,0,0,0,0,0,0,0,0,0,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",2946,"Varanasi V1 - Feeder",0,0,0,14,14,0,0,0,0,0,0,0,0,0,0,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",2960,"Patna P1 - Feeder",20,20,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",3201,"Hyderabad H3 - Feeder",0,0,0,69,19,1,49,0,0,0,0,0,8,15,20,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",3262,"Chennai C5 - Feeder",0,0,0,2,0,0,2,0,0,0,0,0,0,0,1,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",4449,"Goa G2 - Feeder",0,0,0,16,0,15,1,0,0,0,0,0,0,0,0,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",4571,"Rajpura R2 - Feeder Warehouse",0,0,0,47,0,2,45,0,0,0,0,0,41,53,91,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",4572,"Pune P3 - Feeder Warehouse",0,0,0,33,1,0,32,0,0,0,0,0,7,7,7,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",4842,"Kolkata K6 - Feeder Warehouse",50,50,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",5096,"Faridabad - Feeder",0,0,0,55,0,0,55,0,0,0,0,0,16,36,78,"--"
+10260772,"House of Veda Fat Burn Herbal Tea (Langhana)","House of Veda","8906176850048","25 pcs",5397,"Bengaluru B5 - Feeder",0,0,0,12,0,0,12,0,0,0,0,0,1,1,1,"--"
+10262404,"House of Veda Organic Lemon Ginger Green Tea Bags","House of Veda","8906176850116","38 g",264,"Farukhnagar - SR",0,0,0,14,0,1,13,0,0,0,0,0,4,5,10,"--"
+10262404,"House of Veda Organic Lemon Ginger Green Tea Bags","House of Veda","8906176850116","38 g",2010,"Kundli Feeder",0,0,0,36,17,2,17,0,0,0,0,0,0,6,11,"--"
+10262404,"House of Veda Organic Lemon Ginger Green Tea Bags","House of Veda","8906176850116","38 g",2576,"Noida N1 - Feeder",0,0,0,46,24,0,22,2,0,0,0,2,5,8,11,"--"
+10262404,"House of Veda Organic Lemon Ginger Green Tea Bags","House of Veda","8906176850116","38 g",5096,"Faridabad - Feeder",0,0,0,39,15,4,20,0,0,0,0,0,4,4,7,"--"
+10268639,"House of Veda Chamomile Calming Infusion Tea Bags","House of Veda","8906176850109","30 g",2576,"Noida N1 - Feeder",0,0,0,51,23,0,28,0,0,0,0,0,12,21,29,"--"
+10268639,"House of Veda Chamomile Calming Infusion Tea Bags","House of Veda","8906176850109","30 g",5096,"Faridabad - Feeder",7,7,0,3,0,0,3,0,0,0,0,0,0,0,0,"--"
+10271475,"House of Veda Organic Assam Black Tea","House of Veda","8906176850673","200 g",2015,"Kolkata K4 - Feeder",-155,0,155,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10271478,"House of Veda Sanjeevini Tulsi Honey Lemon Green Tea Bags","House of Veda","8906176850123","25 pcs",2576,"Noida N1 - Feeder",-65,0,65,8,0,0,8,1,1,0,0,0,0,2,8,"--"
+10271478,"House of Veda Sanjeevini Tulsi Honey Lemon Green Tea Bags","House of Veda","8906176850123","25 pcs",5096,"Faridabad - Feeder",0,0,0,14,0,0,14,0,0,0,0,0,0,0,0,"--"
+10271515,"House of Veda Nirvana Vedic Infusion Flavoured Green Tea Bags","House of Veda","8906176850079","25 pcs",2576,"Noida N1 - Feeder",-68,0,68,39,15,2,22,0,0,0,0,0,1,1,2,"--"
+10271515,"House of Veda Nirvana Vedic Infusion Flavoured Green Tea Bags","House of Veda","8906176850079","25 pcs",5096,"Faridabad - Feeder",0,0,0,16,0,0,16,0,0,0,0,0,0,0,0,"--"
+10271595,"House of Veda Ojas Immune Tea Bags","House of Veda","8906176850086","25 pcs",2576,"Noida N1 - Feeder",-57,0,57,43,21,0,22,0,0,0,0,0,2,4,5,"--"
+10271595,"House of Veda Ojas Immune Tea Bags","House of Veda","8906176850086","25 pcs",5096,"Faridabad - Feeder",0,0,0,6,0,0,6,0,0,0,0,0,0,0,0,"--"
+10271614,"House of Veda Sangini Women Wellness Infusion Tea Bags","House of Veda","8906176850093","25 pcs",2576,"Noida N1 - Feeder",-54,0,54,5,0,1,4,0,0,0,0,0,9,13,16,"--"
+10271614,"House of Veda Sangini Women Wellness Infusion Tea Bags","House of Veda","8906176850093","25 pcs",5096,"Faridabad - Feeder",0,0,0,10,0,0,10,0,0,0,0,0,1,1,1,"--"
+10271659,"House of Veda Svastham Tulsi Green Tea Bags","House of Veda","8906176850154","25 pcs",2576,"Noida N1 - Feeder",-62,0,62,44,16,3,25,0,0,0,0,0,1,3,4,"--"
+10271659,"House of Veda Svastham Tulsi Green Tea Bags","House of Veda","8906176850154","25 pcs",5096,"Faridabad - Feeder",0,0,0,3,0,0,3,0,0,0,0,0,0,0,0,"--"
+10271896,"House of Veda Organic Green Tea Bags","House of Veda","8906176850697","25 pcs",2576,"Noida N1 - Feeder",-55,0,55,7,0,0,7,0,0,0,0,0,1,1,1,"--"
+10271896,"House of Veda Organic Green Tea Bags","House of Veda","8906176850697","25 pcs",5096,"Faridabad - Feeder",0,0,0,8,0,0,8,0,0,0,0,0,0,0,0,"--"
+10271916,"House of Veda Himalayan Shilajit","House of Veda","8904022904280","20 g",2015,"Kolkata K4 - Feeder",-79,0,79,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10271934,"House of Veda Amla Tulsi Green Tea Bags","House of Veda","8906176850055","25 pcs",2015,"Kolkata K4 - Feeder",-74,0,74,0,0,0,0,0,0,0,0,0,0,0,0,"--"
+10272174,"House of Veda - Organic Khapli Wheat Atta","House of Veda","8906176850390","1 kg",264,"Farukhnagar - SR",-26,0,26,0,0,0,0,18,0,18,0,0,0,0,0,"--"
+10272174,"House of Veda - Organic Khapli Wheat Atta","House of Veda","8906176850390","1 kg",2010,"Kundli Feeder",0,0,0,6,0,0,6,1,1,0,0,0,0,0,2,"--"
+10272174,"House of Veda - Organic Khapli Wheat Atta","House of Veda","8906176850390","1 kg",5096,"Faridabad - Feeder",0,0,0,21,0,1,20,0,0,0,0,0,1,2,5,"--"
+10277569,"House of Veda Organic Virgin Coconut Oil","House of Veda","8909177001372","500 ml",2576,"Noida N1 - Feeder",0,0,0,6,0,1,5,0,0,0,0,0,2,4,5,"--"
+10277569,"House of Veda Organic Virgin Coconut Oil","House of Veda","8909177001372","500 ml",5096,"Faridabad - Feeder",0,0,0,12,0,0,12,0,0,0,0,0,4,4,4,"--"
+10295779,"House of Veda Certified Organic Moringa Powder","House of Veda","8906176850741","100 g",5096,"Faridabad - Feeder",18,18,0,0,0,0,0,0,0,0,0,0,0,0,0,"--"`;
+
+// ══════════════════════════════════════════
+//  DATA PROCESSING
+// ══════════════════════════════════════════
+function postProcessData(data) {
+    return data.map(row => {
+        row['Net scheduled inventory']      = parseFloat(row['Net scheduled inventory']) || 0;
+        row['Incoming scheduled inventory'] = parseFloat(row['Incoming scheduled inventory']) || 0;
+        row['Total sellable']               = parseFloat(row['Total sellable']) || 0;
+        row['Total unsellable']             = parseFloat(row['Total unsellable']) || 0;
+        row['Last 7 days']                  = parseFloat(row['Last 7 days']) || 0;
+        row['Last 15 days']                 = parseFloat(row['Last 15 days']) || 0;
+        row['Last 30 days']                 = parseFloat(row['Last 30 days']) || 0;
+        const name = row['Item Name'] || '';
+        row.shortName = name.length > 50 ? name.substring(0, 48) + '…' : name;
+        row.isLowStock = row['Total sellable'] < row['Last 30 days'] && row['Last 30 days'] > 0;
+
+        // Pre-compute stuck metrics
+        const monthlyDemand = row['Last 30 days'];
+        const sellable      = row['Total sellable'];
+        const unsellable    = row['Total unsellable'];
+        row._moc = monthlyDemand > 0 ? (sellable / monthlyDemand) : (sellable > 0 ? 999 : 0);
+        row._excess = monthlyDemand > 0 ? Math.max(0, sellable - monthlyDemand) : sellable;
+
+        // Classify severity
+        if (sellable > 0 && monthlyDemand === 0) {
+            row._severity = 'critical';
+        } else if (row._moc >= 3) {
+            row._severity = 'high';
+        } else if (row._moc >= 2) {
+            row._severity = 'medium';
+        } else if (unsellable > 0) {
+            row._severity = 'monitor';
+        } else {
+            row._severity = 'ok';
+        }
+        return row;
+    });
+}
+
+// ══════════════════════════════════════════
+//  FILTERING
+// ══════════════════════════════════════════
+function applyFilters() {
+    const searchTerm = (document.getElementById('searchInput').value || '').toLowerCase().trim();
+    activeFilters.search = searchTerm;
+    filteredData = rawData.filter(row => {
+        if (activeFilters.warehouses.size > 0 && !activeFilters.warehouses.has(row['Warehouse Facility Name'])) return false;
+        if (activeFilters.uoms.size > 0 && !activeFilters.uoms.has(row['UoM'])) return false;
+        if (searchTerm && !(row['Item Name'] || '').toLowerCase().includes(searchTerm)) return false;
+        return true;
+    });
+    document.getElementById('filteredCount').textContent = filteredData.length;
+    renderKPIs();
+    renderCharts();
+    renderTable();
+    renderLowInventoryTable();
+    renderStuckTable();
+    renderDeepInsights();
+}
+
+// ══════════════════════════════════════════
+//  KPIs
+// ══════════════════════════════════════════
+function renderKPIs() {
+    let totalSellable = 0, totalUnsellable = 0, totalIncoming = 0, totalSold30 = 0;
+    const warehouses = new Set();
+    filteredData.forEach(r => {
+        totalSellable   += r['Total sellable'];
+        totalUnsellable += r['Total unsellable'];
+        totalIncoming   += r['Incoming scheduled inventory'];
+        totalSold30     += r['Last 30 days'];
+        warehouses.add(r['Warehouse Facility Name']);
+    });
+    const totalStock  = totalSellable + totalUnsellable;
+    const sellablePct = totalStock ? Math.round((totalSellable / totalStock) * 100) : 0;
+    const unsellPct   = totalStock ? Math.round((totalUnsellable / totalStock) * 100) : 0;
+    document.getElementById('kpiContainer').innerHTML = `
+        <div class="kpi-card bg-white rounded-3xl shadow-sm p-6 border-t-4 border-emerald-500">
+            <div class="text-emerald-600 text-xs font-semibold uppercase tracking-wider mb-1">TOTAL SELLABLE</div>
+            <div class="text-5xl font-bold tracking-tight header-font text-slate-800">${Math.round(totalSellable).toLocaleString()}</div>
+            <div class="text-xs text-slate-400 mt-2">${sellablePct}% of total stock</div>
+        </div>
+        <div class="kpi-card bg-white rounded-3xl shadow-sm p-6 border-t-4 border-amber-400">
+            <div class="text-amber-600 text-xs font-semibold uppercase tracking-wider mb-1">TOTAL UNSELLABLE</div>
+            <div class="text-5xl font-bold tracking-tight header-font text-slate-800">${Math.round(totalUnsellable).toLocaleString()}</div>
+            <div class="text-xs text-slate-400 mt-2">${unsellPct}% of total stock</div>
+        </div>
+        <div class="kpi-card bg-white rounded-3xl shadow-sm p-6 border-t-4 border-blue-500">
+            <div class="text-blue-600 text-xs font-semibold uppercase tracking-wider mb-1">INCOMING SCHEDULED</div>
+            <div class="text-5xl font-bold tracking-tight header-font text-slate-800">${Math.round(totalIncoming).toLocaleString()}</div>
+            <div class="text-xs text-slate-400 mt-2">Units in transit</div>
+        </div>
+        <div class="kpi-card bg-white rounded-3xl shadow-sm p-6 border-t-4 border-purple-500">
+            <div class="text-purple-600 text-xs font-semibold uppercase tracking-wider mb-1">UNITS SOLD (30 DAYS)</div>
+            <div class="text-5xl font-bold tracking-tight header-font text-slate-800">${Math.round(totalSold30).toLocaleString()}</div>
+            <div class="text-xs text-slate-400 mt-2">Across all filtered SKUs</div>
+        </div>
+        <div class="kpi-card bg-white rounded-3xl shadow-sm p-6 border-t-4 border-slate-400">
+            <div class="text-slate-600 text-xs font-semibold uppercase tracking-wider mb-1">ACTIVE WAREHOUSES</div>
+            <div class="text-5xl font-bold tracking-tight header-font text-slate-800">${warehouses.size}</div>
+            <div class="text-xs text-slate-400 mt-2">In current selection</div>
+        </div>`;
+}
+
+// ══════════════════════════════════════════
+//  CHARTS
+// ══════════════════════════════════════════
+function destroyChart(key) { if (allCharts[key]) { allCharts[key].destroy(); allCharts[key] = null; } }
+function renderCharts() { renderWarehouseChart(); renderTopProductsChart(); renderStockHealthPie(); renderSalesVelocityChart(); }
+
+function renderWarehouseChart() {
+    destroyChart('warehouse');
+    const whMap = {};
+    filteredData.forEach(r => { const w = r['Warehouse Facility Name'] || 'Unknown'; whMap[w] = (whMap[w] || 0) + r['Total sellable']; });
+    const sorted = Object.entries(whMap).sort((a, b) => b[1] - a[1]).slice(0, 15);
+    const labels = sorted.map(e => e[0].replace(' - Feeder Warehouse','').replace(' - Feeder','').replace(' - SR',''));
+    const values = sorted.map(e => e[1]);
+    allCharts.warehouse = new Chart(document.getElementById('warehouseChart').getContext('2d'), {
+        type: 'bar',
+        data: { labels, datasets: [{ label: 'Total Sellable Units', data: values, backgroundColor: values.map((_,i) => `hsl(${160 - i*8},65%,${48+i*2}%)`), borderRadius: 6, borderSkipped: false }] },
+        options: { responsive:true, maintainAspectRatio:false, plugins:{ legend:{display:false}, tooltip:{callbacks:{label:c=>' '+c.parsed.y.toLocaleString()+' units'}} }, scales:{ x:{ticks:{font:{size:10},maxRotation:40},grid:{display:false}}, y:{ticks:{font:{size:11}},grid:{color:'rgba(0,0,0,0.04)'}} } }
+    });
+}
+
+function renderTopProductsChart() {
+    destroyChart('topProducts');
+    const prodMap = {};
+    filteredData.forEach(r => { const name=(r['Item Name']||'Unknown').replace('House of Veda ','').substring(0,36); prodMap[name]=(prodMap[name]||0)+r['Total sellable']; });
+    const sorted = Object.entries(prodMap).sort((a,b)=>b[1]-a[1]).slice(0,8);
+    allCharts.topProducts = new Chart(document.getElementById('topProductsChart').getContext('2d'), {
+        type: 'bar',
+        data: { labels: sorted.map(e=>e[0]), datasets: [{ data: sorted.map(e=>e[1]), backgroundColor:'rgba(16,185,129,0.75)', borderRadius:5 }] },
+        options: { indexAxis:'y', responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ x:{grid:{color:'rgba(0,0,0,0.04)'},ticks:{font:{size:10}}}, y:{ticks:{font:{size:10}},grid:{display:false}} } }
+    });
+}
+
+function renderStockHealthPie() {
+    destroyChart('stockHealth');
+    let ts=0,tu=0,ti=0;
+    filteredData.forEach(r=>{ts+=r['Total sellable'];tu+=r['Total unsellable'];ti+=r['Incoming scheduled inventory'];});
+    const total=ts+tu+ti||1;
+    document.getElementById('pieSellable').textContent   = Math.round(ts/total*100)+'%';
+    document.getElementById('pieUnsellable').textContent = Math.round(tu/total*100)+'%';
+    document.getElementById('pieIncoming').textContent   = Math.round(ti/total*100)+'%';
+    allCharts.stockHealth = new Chart(document.getElementById('stockHealthPie').getContext('2d'), {
+        type:'doughnut',
+        data:{ labels:['Sellable','Unsellable','Incoming'], datasets:[{data:[ts,tu,ti],backgroundColor:['#10b981','#f59e0b','#3b82f6'],borderWidth:0,hoverOffset:6}] },
+        options:{ responsive:true,maintainAspectRatio:false,cutout:'62%', plugins:{legend:{position:'bottom',labels:{font:{size:11},padding:12}}} }
+    });
+}
+
+function renderSalesVelocityChart() {
+    destroyChart('salesVelocity');
+    const prodMap = {};
+    filteredData.forEach(r => {
+        const name=(r['Item Name']||'Unknown').replace('House of Veda ','').substring(0,28);
+        if(!prodMap[name]) prodMap[name]={d7:0,d15:0,d30:0};
+        prodMap[name].d7+=r['Last 7 days']; prodMap[name].d15+=r['Last 15 days']; prodMap[name].d30+=r['Last 30 days'];
+    });
+    const top6=Object.entries(prodMap).sort((a,b)=>b[1].d30-a[1].d30).slice(0,6);
+    const colors=['#10b981','#3b82f6','#f59e0b','#ef4444','#8b5cf6','#06b6d4'];
+    allCharts.salesVelocity = new Chart(document.getElementById('salesVelocityChart').getContext('2d'), {
+        type:'line',
+        data:{ labels:['Last 7 Days','Last 15 Days','Last 30 Days'], datasets:top6.map(([name,vals],i)=>({label:name,data:[vals.d7,vals.d15,vals.d30],borderColor:colors[i],backgroundColor:colors[i]+'20',tension:0.4,fill:false,pointRadius:4,borderWidth:2})) },
+        options:{ responsive:true,maintainAspectRatio:false, plugins:{legend:{labels:{font:{size:10},boxWidth:10}}}, scales:{ x:{grid:{display:false}}, y:{grid:{color:'rgba(0,0,0,0.04)'},ticks:{font:{size:10}}} } }
+    });
+}
+
+// ══════════════════════════════════════════
+//  MAIN TABLE SORT
+// ══════════════════════════════════════════
+const SORT_FIELDS = ['Item Name','UoM','Warehouse Facility Name','Total sellable','Total unsellable','Last 30 days','Net scheduled inventory'];
+function updateSortHeaders(thCollection, sortState) {
+    thCollection.forEach((th, i) => {
+        th.classList.remove('sort-asc','sort-desc');
+        if (i === sortState.col) th.classList.add(sortState.asc ? 'sort-asc' : 'sort-desc');
+    });
+}
+
+function sortTable(colIndex) {
+    currentSort.asc = currentSort.col === colIndex ? !currentSort.asc : true;
+    currentSort.col = colIndex;
+    const field = SORT_FIELDS[colIndex];
+    filteredData.sort((a,b) => { const va=a[field],vb=b[field]; const c=typeof va==='string'?va.localeCompare(vb):va-vb; return currentSort.asc?c:-c; });
+    renderTable();
+}
+
+function renderTable() {
+    const tbody = document.getElementById('tableBody');
+    tbody.innerHTML = '';
+    // Update header indicators
+    const ths = document.querySelectorAll('#mainTable thead th.sortable');
+    ths.forEach((th,i)=>{ th.classList.remove('sort-asc','sort-desc'); if(i===currentSort.col) th.classList.add(currentSort.asc?'sort-asc':'sort-desc'); });
+
+    if (!filteredData.length) {
+        tbody.innerHTML = `<tr><td colspan="8" class="px-6 py-12 text-center text-slate-400">No matching records found</td></tr>`;
+        document.getElementById('tableRowCount').textContent='0 rows'; return;
+    }
+    filteredData.forEach(row => {
+        const tr = document.createElement('tr');
+        tr.className = row.isLowStock ? 'low-stock border-b last:border-none' : 'border-b last:border-none hover:bg-emerald-50 transition-colors';
+        tr.innerHTML = `
+            <td class="px-6 py-4 font-medium" title="${row['Item Name']}">${row.shortName}</td>
+            <td class="px-6 py-4"><span class="inline-flex px-3 py-0.5 text-xs font-medium rounded-2xl bg-slate-100 text-slate-600">${row['UoM']||'—'}</span></td>
+            <td class="px-6 py-4 text-slate-600 text-xs">${row['Warehouse Facility Name']||'—'}</td>
+            <td class="px-6 py-4 text-right font-semibold text-emerald-600">${row['Total sellable'].toLocaleString()}</td>
+            <td class="px-6 py-4 text-right font-semibold text-amber-600">${row['Total unsellable'].toLocaleString()}</td>
+            <td class="px-6 py-4 text-right font-semibold text-slate-700">${row['Last 30 days'].toLocaleString()}</td>
+            <td class="px-6 py-4 text-right font-semibold text-slate-500">${row['Net scheduled inventory'].toLocaleString()}</td>
+            <td class="px-6 py-4">${row.isLowStock
+                ? '<span class="inline-flex items-center gap-1 bg-rose-100 text-rose-700 text-xs font-semibold px-3 py-1 rounded-3xl">⚠ LOW</span>'
+                : '<span class="inline-flex items-center gap-1 bg-emerald-100 text-emerald-700 text-xs font-semibold px-3 py-1 rounded-3xl">✓ OK</span>'}</td>`;
+        tbody.appendChild(tr);
+    });
+    document.getElementById('tableRowCount').textContent = `${filteredData.length} rows`;
+}
+
+// ══════════════════════════════════════════
+//  LOW INVENTORY TABLE — SORTABLE
+// ══════════════════════════════════════════
+const LOW_FIELDS = [
+    r => r['Item Name'],
+    r => r['Warehouse Facility Name'],
+    r => r['Total sellable'],
+    r => r['Last 30 days'],
+    r => Math.max(0, r['Last 30 days'] - r['Total sellable']),       // shortfall
+    r => Math.ceil(Math.max(0, r['Last 30 days'] - r['Total sellable']) * 1.2) // reorder
+];
+
+function sortLowTable(colIndex) {
+    lowSort.asc = lowSort.col === colIndex ? !lowSort.asc : (colIndex >= 2); // numeric cols default desc
+    if (colIndex < 2) lowSort.asc = lowSort.col === colIndex ? !lowSort.asc : true;
+    lowSort.col = colIndex;
+    renderLowInventoryTable();
+}
+
+function renderLowInventoryTable() {
+    const tbody = document.getElementById('lowTableBody');
+    tbody.innerHTML = '';
+
+    // Update header indicators
+    document.querySelectorAll('#lowInventoryTable thead th.sortable').forEach((th,i)=>{
+        th.classList.remove('sort-asc','sort-desc');
+        if(i===lowSort.col) th.classList.add(lowSort.asc?'sort-asc':'sort-desc');
+    });
+
+    let lowData = filteredData.filter(r => r.isLowStock);
+    document.getElementById('lowAlertCount').textContent = lowData.length + ' SKUs';
+
+    if (!lowData.length) {
+        tbody.innerHTML = `<tr><td colspan="6" class="px-6 py-10 text-center text-emerald-600 font-medium">🎉 No low-inventory items — all stock is healthy!</td></tr>`;
+        return;
+    }
+
+    // Sort
+    const getter = LOW_FIELDS[lowSort.col] || (r => r['Last 30 days'] - r['Total sellable']);
+    lowData.sort((a,b) => {
+        const va=getter(a), vb=getter(b);
+        const c = typeof va==='string' ? va.localeCompare(vb) : va-vb;
+        return lowSort.asc ? c : -c;
+    });
+
+    lowData.forEach(row => {
+        const shortfall   = Math.max(0, row['Last 30 days'] - row['Total sellable']);
+        const recommended = Math.ceil(shortfall * 1.2);
+        const tr = document.createElement('tr');
+        tr.className = 'border-b last:border-none hover:bg-rose-50 transition-colors';
+        tr.innerHTML = `
+            <td class="px-6 py-4 font-medium" title="${row['Item Name']}">${row.shortName}</td>
+            <td class="px-6 py-4 text-xs text-slate-600">${row['Warehouse Facility Name']||'—'}</td>
+            <td class="px-6 py-4 text-right font-semibold text-rose-600">${row['Total sellable'].toLocaleString()}</td>
+            <td class="px-6 py-4 text-right font-semibold text-slate-700">${row['Last 30 days'].toLocaleString()}</td>
+            <td class="px-6 py-4 text-right font-bold text-rose-700">${shortfall.toLocaleString()}</td>
+            <td class="px-6 py-4 text-right"><span class="inline-flex items-center bg-rose-100 text-rose-700 font-bold px-3 py-1 rounded-xl text-sm">${recommended.toLocaleString()} units</span></td>`;
+        tbody.appendChild(tr);
+    });
+}
+
+// ══════════════════════════════════════════
+//  STUCK / OVERSTOCK TABLE — SORTABLE
+// ══════════════════════════════════════════
+const SEVERITY_ORDER = { critical:0, high:1, medium:2, monitor:3, ok:4 };
+const STUCK_FIELDS = [
+    r => r['Item Name'],
+    r => r['UoM'],
+    r => r['Warehouse Facility Name'],
+    r => r['Total sellable'],
+    r => r['Total unsellable'],
+    r => r['Last 30 days'],
+    r => r._moc,
+    r => r._excess
+];
+
+function sortStuckTable(colIndex) {
+    stuckSort.asc = stuckSort.col === colIndex ? !stuckSort.asc : (colIndex < 3);
+    stuckSort.col = colIndex;
+    renderStuckTable();
+}
+
+function renderStuckTable() {
+    const tbody  = document.getElementById('stuckTableBody');
+    tbody.innerHTML = '';
+
+    // Update header indicators
+    document.querySelectorAll('#stuckTableBody').forEach(()=>{});
+    document.querySelectorAll('th.sortable').forEach(th => {
+        // only target stuck table headers — they're the last set of sortable ths
+    });
+    const stuckThs = document.querySelectorAll('[onclick^="sortStuckTable"]');
+    stuckThs.forEach((th,i)=>{
+        th.classList.remove('sort-asc','sort-desc');
+        if(i===stuckSort.col) th.classList.add(stuckSort.asc?'sort-asc':'sort-desc');
+    });
+
+    const filterVal = document.getElementById('stuckFilterSel').value;
+
+    // Gather candidates from filteredData
+    let candidates = filteredData.filter(r => {
+        if (filterVal === 'zero_sales')  return r['Total sellable'] > 0 && r['Last 30 days'] === 0;
+        if (filterVal === 'over2x')      return r._moc >= 2 && r['Total sellable'] > 0;
+        if (filterVal === 'over3x')      return r._moc >= 3 && r['Total sellable'] > 0;
+        if (filterVal === 'unsellable')  return r['Total unsellable'] > 0;
+        // 'all' — show anything stuck (severity != ok)
+        return r._severity !== 'ok';
+    });
+
+    stuckDisplayData = candidates; // for export
+
+    document.getElementById('stuckCount').textContent = candidates.length + ' SKUs';
+
+    // Summaries
+    const totalUnits   = candidates.reduce((s,r)=>s+r['Total sellable'],0);
+    const totalUnsell  = candidates.reduce((s,r)=>s+r['Total unsellable'],0);
+    const avgMoc       = candidates.length ? (candidates.reduce((s,r)=>s+(r._moc===999?0:r._moc),0)/candidates.length) : 0;
+    document.getElementById('stuckSummaryCount').textContent  = candidates.length.toLocaleString();
+    document.getElementById('stuckSummaryUnits').textContent  = Math.round(totalUnits).toLocaleString();
+    document.getElementById('stuckSummaryUnsell').textContent = Math.round(totalUnsell).toLocaleString();
+    document.getElementById('stuckSummaryMoc').textContent    = avgMoc ? avgMoc.toFixed(1)+'×' : '—';
+
+    if (!candidates.length) {
+        tbody.innerHTML = `<tr><td colspan="10" class="px-6 py-12 text-center text-slate-400">🎉 No stuck or overstocked inventory detected with current filter.</td></tr>`;
+        return;
+    }
+
+    // Sort
+    if (stuckSort.col === -1) {
+        // Default: severity order, then excess desc
+        candidates.sort((a,b) => {
+            const sc = SEVERITY_ORDER[a._severity] - SEVERITY_ORDER[b._severity];
+            return sc !== 0 ? sc : b._excess - a._excess;
+        });
+    } else {
+        const getter = STUCK_FIELDS[stuckSort.col] || (r=>r._excess);
+        candidates.sort((a,b)=>{ const va=getter(a),vb=getter(b); const c=typeof va==='string'?va.localeCompare(vb):va-vb; return stuckSort.asc?c:-c; });
+    }
+
+    const SEVER_CONFIG = {
+        critical: { label:'🔴 Critical', cls:'bg-red-100 text-red-700',    rowCls:'stuck-critical', action:'Liquidate / Urgently redistribute' },
+        high:     { label:'🟠 High',     cls:'bg-orange-100 text-orange-700', rowCls:'stuck-high',    action:'Reduce PO / Redistribute to high-velocity WH' },
+        medium:   { label:'🟡 Medium',   cls:'bg-yellow-100 text-yellow-700', rowCls:'stuck-medium',  action:'Pause replenishment / Monitor' },
+        monitor:  { label:'🔵 Monitor',  cls:'bg-blue-100 text-blue-700',   rowCls:'stuck-low',     action:'Investigate unsellable root cause' },
+        ok:       { label:'✅ OK',       cls:'bg-emerald-100 text-emerald-700', rowCls:'',           action:'—' }
+    };
+
+    candidates.forEach(row => {
+        const cfg = SEVER_CONFIG[row._severity] || SEVER_CONFIG.ok;
+        const mocDisplay = row._moc === 999 ? '∞' : row._moc.toFixed(1) + '×';
+        const mocColor   = row._moc >= 3 ? 'text-red-600' : row._moc >= 2 ? 'text-orange-500' : 'text-slate-600';
+
+        const tr = document.createElement('tr');
+        tr.className = `${cfg.rowCls} border-b last:border-none hover:bg-orange-50 transition-colors`;
+        tr.innerHTML = `
+            <td class="px-6 py-4 font-medium text-sm" title="${row['Item Name']}">${row.shortName}</td>
+            <td class="px-6 py-4 text-xs"><span class="inline-flex px-2 py-0.5 rounded-xl bg-slate-100 text-slate-600 font-medium">${row['UoM']||'—'}</span></td>
+            <td class="px-6 py-4 text-xs text-slate-600">${row['Warehouse Facility Name']||'—'}</td>
+            <td class="px-6 py-4 text-right font-semibold text-slate-800">${row['Total sellable'].toLocaleString()}</td>
+            <td class="px-6 py-4 text-right font-semibold ${row['Total unsellable']>0?'text-amber-600':'text-slate-400'}">${row['Total unsellable'].toLocaleString()}</td>
+            <td class="px-6 py-4 text-right text-slate-600">${row['Last 30 days'].toLocaleString()}</td>
+            <td class="px-6 py-4 text-right font-bold ${mocColor}">${mocDisplay}</td>
+            <td class="px-6 py-4 text-right font-semibold text-orange-600">${row._excess > 0 ? row._excess.toLocaleString() : '—'}</td>
+            <td class="px-6 py-4 text-center"><span class="inline-flex px-2 py-1 rounded-xl text-xs font-semibold ${cfg.cls}">${cfg.label}</span></td>
+            <td class="px-6 py-4 text-xs text-slate-500 max-w-xs">${cfg.action}</td>`;
+        tbody.appendChild(tr);
+    });
+}
+
+// ══════════════════════════════════════════
+//  DEEP INSIGHTS
+// ══════════════════════════════════════════
+function renderDeepInsights() {
+    const container = document.getElementById('deepInsights');
+    if (!filteredData.length) { container.innerHTML=`<div class="text-slate-400 text-sm text-center py-8">Upload data to see insights</div>`; return; }
+    const lowCount   = filteredData.filter(r=>r.isLowStock).length;
+    const stuckCount = filteredData.filter(r=>r._severity!=='ok').length;
+    const totalSell  = filteredData.reduce((s,r)=>s+r['Total sellable'],0);
+    const totalUnsell= filteredData.reduce((s,r)=>s+r['Total unsellable'],0);
+    const totalInc   = filteredData.reduce((s,r)=>s+r['Incoming scheduled inventory'],0);
+    const total30    = filteredData.reduce((s,r)=>s+r['Last 30 days'],0);
+    const total7     = filteredData.reduce((s,r)=>s+r['Last 7 days'],0);
+    const unsellPct  = totalSell+totalUnsell>0?((totalUnsell/(totalSell+totalUnsell))*100).toFixed(1):0;
+    const vel7       = total7>0?((total30/30)*7).toFixed(0):0;
+    const insights = [
+        { color:lowCount>0?'rose':'emerald', icon:lowCount>0?'⚠️':'✅', title:lowCount>0?`${lowCount} SKUs need urgent replenishment`:'All SKUs have healthy stock levels', body:lowCount>0?'Sellable stock below 30-day velocity. See Low Inventory Alerts.':'No critical stock-outs detected.' },
+        { color:stuckCount>0?'amber':'emerald', icon:'🔒', title:`${stuckCount} SKU-location combos have stuck/excess stock`, body:`Capital locked in low-velocity locations. See Stuck Inventory table for action plan.` },
+        { color:parseFloat(unsellPct)>10?'amber':'blue', icon:'📦', title:`Unsellable: ${unsellPct}% of total stock`, body:`${Math.round(totalUnsell).toLocaleString()} units unsellable. ${parseFloat(unsellPct)>10?'Investigate root cause.':'Within range.'}` },
+        { color:'blue', icon:'🚚', title:`${Math.round(totalInc).toLocaleString()} units incoming`, body:`Replenishments in transit. May worsen overstock at some locations.` },
+        { color:'purple', icon:'📈', title:`30-day velocity: ${Math.round(total30).toLocaleString()} units`, body:`Projected 7-day demand: ~${vel7} units based on current run rate.` }
+    ];
+    container.innerHTML = insights.map(i=>`<div class="bg-${i.color}-50 border border-${i.color}-100 rounded-2xl p-4"><div class="flex items-start gap-2"><span class="text-xl flex-shrink-0">${i.icon}</span><div><div class="text-xs font-semibold text-${i.color}-700 mb-1">${i.title}</div><div class="text-xs text-${i.color}-600 leading-relaxed">${i.body}</div></div></div></div>`).join('');
+}
+function runDeepAnalysis() { const c=document.getElementById('deepInsights'); c.style.opacity='0.3'; setTimeout(()=>{renderDeepInsights();c.style.opacity='1';},220); }
+
+// ══════════════════════════════════════════
+//  SLICERS
+// ══════════════════════════════════════════
+function buildSlicers() {
+    const uniqueWarehouses = [...new Set(rawData.map(r=>r['Warehouse Facility Name']).filter(Boolean))].sort();
+    const uniqueUoms       = [...new Set(rawData.map(r=>r['UoM']).filter(Boolean))].sort();
+    function safeId(p,v){ return p+v.replace(/[^a-zA-Z0-9]/g,'_'); }
+
+    document.getElementById('warehouseSlicers').innerHTML = uniqueWarehouses.map(w=>
+        `<div onclick="toggleSlicer('warehouse','${w.replace(/'/g,"\\'")}','${safeId('wh_',w)}')" id="${safeId('wh_',w)}"
+              class="slicer-chip cursor-pointer px-3 py-1.5 text-xs font-medium bg-emerald-600 text-white rounded-2xl hover:bg-emerald-700 transition-colors">
+            ${w.replace(' - Feeder Warehouse','').replace(' - Feeder','').replace(' - SR','')}
+         </div>`).join('') || '<div class="text-xs text-slate-400">No warehouses</div>';
+
+    document.getElementById('uomSlicers').innerHTML = uniqueUoms.map(u=>
+        `<div onclick="toggleSlicer('uom','${u.replace(/'/g,"\\'")}','${safeId('uom_',u)}')" id="${safeId('uom_',u)}"
+              class="slicer-chip cursor-pointer px-3 py-1.5 text-xs font-medium bg-emerald-600 text-white rounded-2xl hover:bg-emerald-700 transition-colors">
+            ${u}
+         </div>`).join('') || '<div class="text-xs text-slate-400">No UoMs</div>';
+
+    activeFilters.warehouses = new Set(uniqueWarehouses);
+    activeFilters.uoms       = new Set(uniqueUoms);
+}
+
+function toggleSlicer(type, value, elId) {
+    const el = document.getElementById(elId); if(!el) return;
+    const fs = type==='warehouse' ? activeFilters.warehouses : activeFilters.uoms;
+    if (fs.has(value)) { fs.delete(value); el.classList.remove('bg-emerald-600','text-white'); el.classList.add('bg-slate-200','text-slate-600'); }
+    else               { fs.add(value);    el.classList.add('bg-emerald-600','text-white');    el.classList.remove('bg-slate-200','text-slate-600'); }
+    applyFilters();
+}
+
+// ══════════════════════════════════════════
+//  EXPORT
+// ══════════════════════════════════════════
+function exportFilteredCSV() {
+    if (!filteredData.length) return;
+    const csv=Papa.unparse(filteredData);
+    const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+    const link=document.createElement('a'); link.href=URL.createObjectURL(blob); link.download='house-of-veda_inventory_filtered.csv'; link.click();
+}
+
+function exportStuckCSV() {
+    if (!stuckDisplayData.length) return;
+    const csv=Papa.unparse(stuckDisplayData);
+    const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+    const link=document.createElement('a'); link.href=URL.createObjectURL(blob); link.download='house-of-veda_stuck_inventory.csv'; link.click();
+}
+
+// ══════════════════════════════════════════
+//  RESET
+// ══════════════════════════════════════════
+function resetAllFilters() { document.getElementById('searchInput').value=''; buildSlicers(); applyFilters(); }
+
+// ══════════════════════════════════════════
+//  FILE UPLOAD / LOAD
+// ══════════════════════════════════════════
+function handleFileUpload(e) {
+    const file=e.target.files[0]; if(!file) return; showDashboard();
+    const reader=new FileReader();
+    if (file.name.toLowerCase().endsWith('.csv')) {
+        reader.onload=ev=>Papa.parse(ev.target.result,{header:true,skipEmptyLines:true,complete:r=>{rawData=postProcessData(r.data);initializeDashboard();}});
+        reader.readAsText(file);
+    } else {
+        reader.onload=ev=>{ const wb=XLSX.read(new Uint8Array(ev.target.result),{type:'array'}); rawData=postProcessData(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:0})); initializeDashboard(); };
+        reader.readAsArrayBuffer(file);
+    }
+}
+
+function loadDefaultData() {
+    showDashboard();
+    Papa.parse(DEFAULT_CSV,{header:true,skipEmptyLines:true,complete:r=>{rawData=postProcessData(r.data);initializeDashboard();}});
+}
+function showDashboard() { document.getElementById('uploadLanding').classList.add('hidden'); document.getElementById('mainDashboard').classList.remove('hidden'); }
+function initializeDashboard() { buildSlicers(); applyFilters(); }
+</script>
+</body>
+</html>
